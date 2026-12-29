@@ -20,11 +20,24 @@ export const inject = ['webServer', 'tools']
 
 /** 同步拿宿主的 defineTool（cordis 加载器不认顶层 await，这里不能 await） */
 const require = createRequire(import.meta.url)
-let defineTool = (x) => x
+let defineTool = defineLocalTool
 try {
   const mod = require('@deepseek-ai/dsh-tools')
   if (typeof mod.defineTool === 'function') defineTool = mod.defineTool
 } catch { /* 用本地兜底 */ }
+
+// 当前工具只用顶层标量字段。与宿主一致，字段上的 required 移到对象层。
+function defineLocalTool(spec) {
+  const properties = {}
+  const required = []
+  for (const [key, { required: mandatory, ...field }] of Object.entries(spec.parameters)) {
+    properties[key] = field
+    if (mandatory === true) required.push(key)
+  }
+  const parameters = { type: 'object', properties }
+  if (required.length) parameters.required = required
+  return { ...spec, parameters }
+}
 
 const MAX_BODY = 64 * 1024
 const readBody = (req) => new Promise((resolve) => {
@@ -50,7 +63,7 @@ export function apply(ctx, config) {
   const bootLog = (m) => {
     try { appendFileSync(join(home, 'neuron-memory', 'boot.log'), `[${new Date().toISOString()}] ${m}\n`) } catch { }
   }
-  bootLog(`apply 开始 v0.2.0 inject=${JSON.stringify(inject)} dshTools=${defineTool !== ((x) => x) ? '宿主' : '本地兜底'}`)
+  bootLog(`apply 开始 v0.2.0 inject=${JSON.stringify(inject)} dshTools=${defineTool === defineLocalTool ? '本地兜底' : '宿主'}`)
   // 库位置优先级：环境变量 > 插件 config（cordis.patch.yml）> config.json > 默认空库
   const c = config || {}
   let cfg = {}
